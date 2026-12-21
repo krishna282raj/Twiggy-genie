@@ -2,6 +2,8 @@ import cors from "cors";
 import express, { NextFunction, Request, Response } from "express";
 import { query } from "./db";
 import { authRouter } from "./routes/auth";
+import { commerceRouter } from "./routes/commerce";
+import { ApiError } from "./lib/errors";
 
 export function createApp() {
   const app = express();
@@ -16,11 +18,14 @@ export function createApp() {
   });
 
   app.use("/api", authRouter);
-  // Day 2: app.use("/api", commerceRouter);
+  app.use("/api", commerceRouter);
   // Day 3: app.use("/mcp", mcpRouter);
 
   app.use((_req, res) => res.status(404).json({ error: "not_found" }));
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof ApiError) {
+      return res.status(err.status).json({ error: err.code, message: err.message, ...err.extra });
+    }
     console.error(err);
     res.status(500).json({ error: "internal_error" });
   });

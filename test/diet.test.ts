@@ -35,6 +35,7 @@ test("normalisation", () => {
 test("ETA = prep + travel", () => {
   const km = haversineKm(12.9716, 77.5946, 13.04221, 77.61355);
   assert.ok(km > 7 && km < 9);
-  assert.equal(etaMinutes(10, 0), 15);
+  assert.equal(etaMinutes(10, 0), 10);
+  assert.equal(etaMinutes(10, 15), 40); // 15 km at 30 km/h = 30 min travel
   assert.ok(etaMinutes(10, 10) > etaMinutes(10, 1));
 });

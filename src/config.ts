@@ -3,6 +3,8 @@ import "dotenv/config";
 export const config = {
   port: Number(process.env.PORT ?? 3000),
   databaseUrl: process.env.DATABASE_URL ?? "",
+  // Order simulator speed-up: 10 = a 30-minute order completes in 3 real minutes.
+  simSpeed: Math.max(1, Number(process.env.SIM_SPEED ?? 10)),
   databaseSsl: (process.env.DATABASE_SSL ?? "true") !== "false",
 };
 

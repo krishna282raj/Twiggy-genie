@@ -37,11 +37,9 @@ export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: numb
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
-const AVG_SPEED_KMPH = 25;
-const HANDLING_MINUTES = 5;
+export const AVG_SPEED_KMPH = 30;
 
-/** Delivery ETA = prep time + distance-based travel time (+ small handling buffer). */
+/** Delivery ETA = prep time + distance-based travel time (exactly the spec: no hidden buffer). */
 export function etaMinutes(prepMinutes: number, distanceKm: number): number {
-  const travel = (distanceKm / AVG_SPEED_KMPH) * 60;
-  return Math.round(prepMinutes + travel + HANDLING_MINUTES);
+  return Math.round(prepMinutes + (distanceKm / AVG_SPEED_KMPH) * 60);
 }
