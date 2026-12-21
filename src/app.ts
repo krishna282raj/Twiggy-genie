@@ -1,0 +1,28 @@
+import cors from "cors";
+import express, { NextFunction, Request, Response } from "express";
+import { query } from "./db";
+import { authRouter } from "./routes/auth";
+
+export function createApp() {
+  const app = express();
+  app.disable("x-powered-by");
+  app.use(cors());
+  app.use(express.json({ limit: "100kb" }));
+
+  app.get("/health", async (_req, res) => {
+    const [r] = await query<{ restaurants: string; dishes: string }>(
+      "SELECT (SELECT count(*) FROM restaurants) AS restaurants, (SELECT count(*) FROM dishes) AS dishes");
+    res.json({ status: "ok", restaurants: Number(r.restaurants), dishes: Number(r.dishes) });
+  });
+
+  app.use("/api", authRouter);
+  // Day 2: app.use("/api", commerceRouter);
+  // Day 3: app.use("/mcp", mcpRouter);
+
+  app.use((_req, res) => res.status(404).json({ error: "not_found" }));
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    console.error(err);
+    res.status(500).json({ error: "internal_error" });
+  });
+  return app;
+}
