@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireAuth } from "../lib/auth";
 import { getMenu, searchRestaurants } from "../lib/catalog";
 import { changeItem, clearCart, getCart, removeItem } from "../lib/cart";
+import { placeOrder, previewOrder } from "../lib/checkout";
 import { ApiError } from "../lib/errors";
 import { cancelOrder, listOrders, trackOrder } from "../lib/orders";
 
@@ -74,7 +75,23 @@ commerceRouter.delete("/cart", async (req, res, next) => {
   try { res.json(await clearCart(req.user!)); } catch (e) { next(e); }
 });
 
-// ---------- orders (placing is Day 3: it requires a preview confirmation id) ----------
+// ---------- orders: two-step. There is no way to place an order without a preview confirmation id. ----------
+commerceRouter.post("/orders/preview", async (req, res, next) => {
+  try {
+    const p = z.object({ max_total: z.number().positive().optional() }).safeParse(req.body ?? {});
+    if (!p.success) throw new ApiError(400, "invalid_body", "max_total must be a positive number.");
+    res.json(await previewOrder(req.user!, p.data));
+  } catch (e) { next(e); }
+});
+
+commerceRouter.post("/orders", async (req, res, next) => {
+  try {
+    const p = z.object({ confirmation_id: z.string().min(1), large_order_confirmed: z.boolean().optional() }).safeParse(req.body);
+    if (!p.success) throw new ApiError(400, "invalid_body", "confirmation_id is required.");
+    res.status(201).json(await placeOrder(req.user!, p.data.confirmation_id, p.data.large_order_confirmed ?? false));
+  } catch (e) { next(e); }
+});
+
 commerceRouter.get("/orders", async (req, res, next) => {
   try { res.json({ orders: await listOrders(req.user!) }); } catch (e) { next(e); }
 });

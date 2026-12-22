@@ -3,6 +3,7 @@ import express, { NextFunction, Request, Response } from "express";
 import { query } from "./db";
 import { authRouter } from "./routes/auth";
 import { commerceRouter } from "./routes/commerce";
+import { mcpRouter } from "./mcp/router";
 import { ApiError } from "./lib/errors";
 
 export function createApp() {
@@ -19,7 +20,7 @@ export function createApp() {
 
   app.use("/api", authRouter);
   app.use("/api", commerceRouter);
-  // Day 3: app.use("/mcp", mcpRouter);
+  app.use("/mcp", mcpRouter);
 
   app.use((_req, res) => res.status(404).json({ error: "not_found" }));
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

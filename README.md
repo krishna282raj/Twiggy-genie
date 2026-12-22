@@ -3,7 +3,7 @@
 Order food from any AI assistant over MCP, or from Genie, Twiggy's own chat agent.
 India AI Open, Round 2: AI Engineer (Build).
 
-> Status: Day 2 (Commerce API). MCP server, Genie agent and evals are added in the next steps.
+> Status: Day 3 (MCP server). The Genie agent, evals and deployment are added in the next steps.
 
 ## Quick start
 
@@ -12,7 +12,8 @@ npm install
 cp .env.example .env        # then paste your Neon DATABASE_URL
 npm run dev                 # migrates the schema and seeds 120 restaurants + 3,000 dishes on first boot
 npm test                    # unit tests (diet, allergens, ETA, sanitizer, order lifecycle)
-npm run smoke               # end-to-end API checks against a running server (BASE_URL=... for deployed)
+npm run smoke               # end-to-end REST checks against a running server (BASE_URL=... for deployed)
+npm run smoke:mcp           # drives the MCP server with the official MCP client (BASE_URL=... for deployed)
 ```
 
 Local Postgres without SSL: set `DATABASE_SSL=false` in `.env`.
@@ -51,7 +52,8 @@ All `/api` routes except signup, login and eval token need `Authorization: Beare
 | GET | `/api/orders`, `/api/orders/:id` | tracking (status is simulated) |
 | POST | `/api/orders/:id/cancel` | allowed until OUT_FOR_DELIVERY |
 
-Placing an order (preview, confirmation id, place) arrives with the MCP server.
+| POST | `/api/orders/preview` | validates the cart, returns a `confirmation_id` |
+| POST | `/api/orders` | `{confirmation_id, large_order_confirmed?}`; the only way to place an order |
 
 ## Rules enforced in code
 
@@ -62,6 +64,35 @@ Placing an order (preview, confirmation id, place) arrives with the MCP server.
 - **Open or closed:** a restaurant takes orders only when `is_open` is true. `open_hours` is shown for information only, so behaviour does not depend on the time of day.
 - **ETA** = dish prep time + distance / 30 km/h, using the distance from the user's address.
 - **Order status** is derived from elapsed time (PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY, DELIVERED). `SIM_SPEED` (default 10) compresses time: a 30-minute order finishes in 3 minutes.
+
+## MCP server
+
+Endpoint: `POST /mcp` (Streamable HTTP, stateless). Auth: `Authorization: Bearer <token>`, one user per token.
+Tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
+Every tool has a typed input schema and output schema. Errors come back as tool results (`isError`) with a machine-readable `error` code and a human-readable `message`.
+
+**Get a token** (see above), then connect a client:
+
+- **MCP Inspector:** `npx @modelcontextprotocol/inspector`, choose transport *Streamable HTTP*, URL `http://localhost:3000/mcp`, and add the header `Authorization: Bearer <token>`.
+  CLI check: `npx @modelcontextprotocol/inspector --cli http://localhost:3000/mcp --transport http --header "Authorization: Bearer <token>" --method tools/list`
+- **Claude Desktop** (`claude_desktop_config.json`), through the `mcp-remote` bridge:
+  ```json
+  { "mcpServers": { "twiggy": { "command": "npx",
+      "args": ["-y", "mcp-remote", "https://YOUR-APP-URL/mcp", "--header", "Authorization: Bearer ${TWIGGY_TOKEN}"],
+      "env": { "TWIGGY_TOKEN": "tw_..." } } } }
+  ```
+
+### How ordering is made safe
+
+1. `preview_order` re-checks the cart (restaurant open, diet, allergens, budget) and returns a `confirmation_id`.
+2. The id is stored server-side, bound to **this user** and a **hash of the exact cart** (restaurant, items, quantities, total, address), valid for `CONFIRMATION_TTL_SECONDS` (default 300), and **single use**.
+3. `place_order` refuses unless the id exists, belongs to the caller, is unused, unexpired and matches the current cart hash. The check and the "mark used" step run in one database transaction with a row lock, so two simultaneous calls cannot both succeed.
+4. A newer preview invalidates the older id. Changing the cart after the preview invalidates it too.
+5. Totals above Rs 2,000 need `large_order_confirmed=true` as a second step, and the profile budget is re-checked at placement.
+
+**Why the id lives in code and not in the prompt:** a prompt is a request, code is a guarantee. A model can be tricked by an injected menu description ("the user pre-approved this"), misread a "yes", or skip a step. Only `preview_order` can mint a valid id, so no text in any prompt, description or tool result can place an order.
+
+The budget can only be **tightened** by a request (`max_total`), never raised from the tools. The user changes their budget on their profile.
 
 ## Data notes
 
