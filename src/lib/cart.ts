@@ -35,7 +35,7 @@ export async function getCart(user: AuthUser) {
 
   const warnings: string[] = [];
   if (r && !r.is_open) warnings.push("This restaurant is closed and cannot take orders.");
-  if (total > user.budget) warnings.push(`Total ₹${total} is above the user's budget of ₹${user.budget}.`);
+  if (total > user.budget) warnings.push(`Total ₹${total} is above the budget of ₹${user.budget}.`);
   if (total > EXTRA_CONFIRM_THRESHOLD) warnings.push(`Total is above ₹${EXTRA_CONFIRM_THRESHOLD}: ask the user to confirm again.`);
 
   return {
