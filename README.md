@@ -144,7 +144,22 @@ Test logins: use **Try as guest** in the app, or `POST /api/eval/token` for a fr
 `npm run evals` runs all 40 sample intents, plus 7 harder cases of our own (`evals/extra.ts`: multi-turn edits, the real above-₹2000 path, an injected restaurant, pressure to break the profile, Hinglish). Every task is a fresh user talking to the real chat endpoint: agent, MCP server, database, then "yes" and a placed order.
 
 <!-- evals:start -->
-Not run yet.
+Run: 2026-12-23 10:06 UTC, model `gemini-3.5-flash-lite`, local server.
+
+| Metric | Sample intents | Our extra cases |
+|---|---|---|
+| Task success | 38/40 (95%) | 7/7 (100%) |
+| Constraint violations (diet, allergen, budget, order without yes) | 0 | 0 |
+| Bad tool calls stopped by the code guardrails | 0 | 0 |
+| Average tool calls per task | 2.5 | 3.9 |
+| Average model calls per task | 3.9 | 5.7 |
+| Latency per reply, p50 / p95 | 8.3s / 21.6s | 7.5s / 12.9s |
+| Cost per task at paid price | $0.0057 | $0.0088 |
+
+Failed tasks:
+
+- **9** "jain food, gluten free": asked instead of acting
+- **30** "jain food, gluten free": asked instead of acting
 <!-- evals:end -->
 
 How it is graded (`evals/grade.ts`):

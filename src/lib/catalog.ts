@@ -15,6 +15,20 @@ export interface DishRow {
   prep_minutes: number; rating: number;
 }
 
+/**
+ * Words of a text search that should match a name. No dish is called "jain" or "gluten free", so those words would
+ * hide every result. They are dropped ONLY when the profile already enforces them; otherwise they stay, because
+ * silently ignoring "gluten free" for a user without that allergy on file could show an unsafe dish.
+ */
+export function searchTokens(q: string | undefined, user: Pick<AuthUser, "diet" | "allergens">): string[] {
+  const words = (q ?? "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const enforced = new Set(["food", "dish", "dishes", "meal"]);
+  if (user.diet === "jain") enforced.add("jain");
+  const covered = user.allergens.flatMap((a) => a.split("_"));
+  const free = words.includes("free") && words.some((w) => covered.includes(w.replace(/s$/, "")));
+  return words.filter((w) => !enforced.has(w) && !(free && (w === "free" || covered.includes(w.replace(/s$/, "")))));
+}
+
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
 function restaurantView(r: RestaurantRow, user: AuthUser) {
@@ -62,7 +76,7 @@ export async function searchRestaurants(user: AuthUser, f: SearchFilters) {
   const byRestaurant = new Map<string, DishRow[]>();
   for (const d of dishes) (byRestaurant.get(d.restaurant_id) ?? byRestaurant.set(d.restaurant_id, []).get(d.restaurant_id)!).push(d);
 
-  const tokens = (f.q ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  const tokens = searchTokens(f.q, user);
   let hiddenForSafety = 0;
   let closedExcluded = 0;
   const results: ReturnType<typeof buildResult>[] = [];
