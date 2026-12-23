@@ -201,6 +201,32 @@ async function main() {
   await chat(T6, "make it two");
   check("language: English message in a Hinglish chat -> English note", note.includes("[Reply in English.]"));
 
+  // ---- the user's stated limit is enforced even if the model forgets it ----
+  const T7 = await newUser({ diet: "nonveg", allergens: [], city: "Bengaluru", budget: 5000 });
+  setLlm(new ScriptedLlm(({ history, step }) => {
+    if (step === 0) return { calls: [{ name: "search_restaurants", args: {} }] };
+    if (step === 1) return { calls: [{ name: "add_to_cart", args: { dish_id: lastOutput(history, "search_restaurants").restaurants[0].dishes[0].id, quantity: 20 } }] };
+    if (step === 2) return { calls: [{ name: "preview_order", args: {} }] };
+    return { text: "ok" };
+  }));
+  r = await chat(T7, "party food under 300");
+  check("limit: a cart above the user's stated limit gets no preview", types(r.events, "preview").length === 0 && /over_budget/.test(JSON.stringify(r.events)), r.events);
+
+  // ---- a search that can never match must not eat all the steps ----
+  const T8 = await newUser({ diet: "veg", allergens: ["tree_nut"], city: "Mumbai", budget: 500 });
+  let sawStop = false, sawAnswerOnly = false, calls = 0;
+  setLlm({ async *stream(req) {
+    calls++; sawStop ||= JSON.stringify(req.history).includes("STOP searching"); sawAnswerOnly ||= !!req.answerOnly;
+    const usage = { inputTokens: 1, outputTokens: 1 };
+    if (req.answerOnly) { yield { type: "text", text: "No dessert fits here." }; yield { type: "done", parts: [{ text: "No dessert fits here." }], calls: [], usage }; return; }
+    const c = { name: "search_restaurants", args: { cuisine: "Desserts", max_price: 150 } };
+    yield { type: "done", parts: [{ functionCall: c }], calls: [c], usage };
+  } });
+  r = await chat(T8, "a dessert under 150");
+  check("empty search: the model is told to stop, and the last step is a text answer", sawStop && sawAnswerOnly && calls === 10 && types(r.events, "text").at(-1).text === "No dessert fits here.", { sawStop, sawAnswerOnly, calls });
+  const cheap = await (await fetch(BASE + "/api/restaurants?sort=price&limit=1", { headers: { authorization: `Bearer ${T8}` } })).json() as any;
+  check("sort=price: the first dish shown is the restaurant's cheapest", cheap.restaurants[0].matching_dishes[0].price === cheap.restaurants[0].lowest_price);
+
   // ---- live tracking (G3) ----
   const readTrack = async (token: string, id: string, stopAfter: number) => {
     const res = await fetch(`${BASE}/api/genie/track/${id}`, { headers: { authorization: `Bearer ${token}` } });

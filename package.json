@@ -5,7 +5,7 @@
   "description": "Twiggy Genie: commerce API + MCP server + AI agent for food ordering",
   "main": "dist/server.js",
   "engines": {
-    "node": ">=20"
+    "node": ">=20 <27"
   },
   "scripts": {
     "dev": "tsx watch src/server.ts",
@@ -17,7 +17,8 @@
     "smoke": "tsx scripts/smoke.ts",
     "smoke:mcp": "tsx scripts/smoke-mcp.ts",
     "smoke:genie": "tsx scripts/smoke-genie.ts",
-    "genie:check": "tsx scripts/check-gemini.ts"
+    "genie:check": "tsx scripts/check-gemini.ts",
+    "evals": "tsx evals/run.ts"
   },
   "dependencies": {
     "@google/genai": "^3.12.0",

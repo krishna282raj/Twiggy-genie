@@ -7,6 +7,7 @@ import { openMcp } from "./mcpBridge";
 import { systemPrompt } from "./prompt";
 import type { Session } from "./sessions";
 import { replyLanguage } from "./language";
+import { statedLimit } from "./limit";
 
 export type GenieEvent =
   | { type: "text"; text: string }
@@ -16,7 +17,7 @@ export type GenieEvent =
   | { type: "cart"; cart: any }
   | { type: "preview"; preview: any }
   | { type: "order"; order: any }
-  | { type: "done"; usage: Usage; tool_calls: number; ms: number }
+  | { type: "done"; usage: Usage; tool_calls: number; llm_calls: number; model?: string; ms: number }
   | { type: "error"; message: string };
 
 const MAX_STEPS = 10;
@@ -82,7 +83,8 @@ export async function runGenie(o: RunOpts): Promise<void> {
   const { user, session, llm, emit } = o;
   const t0 = Date.now();
   const usage: Usage = { inputTokens: 0, outputTokens: 0 };
-  let toolCount = 0;
+  let toolCount = 0, llmCount = 0;
+  let model: string | undefined;
   let said = "";
 
   // If anything throws mid-turn (rate limit, dropped connection) restore the conversation to how it was.
@@ -92,6 +94,7 @@ export async function runGenie(o: RunOpts): Promise<void> {
 
   session.gate.onUserMessage(o.text);
   session.lang = replyLanguage(o.text, session.lang);
+  session.limit = statedLimit(o.text) ?? session.limit;
   // The language note sits next to the message: in a mixed-language chat small models copy the previous language otherwise.
   session.history.push({ role: "user", parts: [{ text: o.text }, { text: `[Reply in ${session.lang}.]` }] });
   session.transcript.push({ role: "user", text: o.text });
@@ -102,17 +105,18 @@ export async function runGenie(o: RunOpts): Promise<void> {
     mcp = opened;
     const system = systemPrompt(user, past, session.lang);
     console.log(`turn: setup took ${Date.now() - t0}ms, reply language ${session.lang}`);
-    let finished = false;
+    let finished = false, emptySearches = 0;
 
     for (let step = 0; step < MAX_STEPS && !finished; step++) {
       let done: Extract<LlmEvent, { type: "done" }> | undefined;
       const saidBefore = said;
-      for await (const ev of llm.stream({ system, history: session.history, tools: mcp.tools, signal: o.signal })) {
+      for await (const ev of llm.stream({ system, history: session.history, tools: mcp.tools, signal: o.signal, answerOnly: step === MAX_STEPS - 1 })) {
         if (ev.type === "text") { said += ev.text; emit({ type: "text", text: ev.text }); }
         else if (ev.type === "restart") { said = saidBefore; emit({ type: "text_reset", text: said }); }
         else done = ev;
       }
       if (!done) throw new Error("model returned no result");
+      llmCount++; model = done.model;
       usage.inputTokens += done.usage.inputTokens; usage.outputTokens += done.usage.outputTokens;
       session.history.push({ role: "model", parts: done.parts });
 
@@ -123,7 +127,11 @@ export async function runGenie(o: RunOpts): Promise<void> {
         toolCount++;
         const id = `c${toolCount}`;
         const r = await runTool(mcp, session, call, id, emit, o.text);
-        responses.push({ functionResponse: { name: call.name, ...(call.id ? { id: call.id } : {}), response: r.isError ? { error: r.data } : { output: compact(call.name, r.data) } } });
+        let shown = r.isError ? r.data : compact(call.name, r.data);
+        if (call.name === "search_restaurants" && !r.isError && r.data.total_matches === 0) {
+          shown = { ...shown, ...(await afterEmptySearch(mcp, call.args ?? {}, ++emptySearches, session.limit)) };
+        }
+        responses.push({ functionResponse: { name: call.name, ...(call.id ? { id: call.id } : {}), response: r.isError ? { error: shown } : { output: shown } } });
       }
       session.history.push({ role: "user", parts: responses });
     }
@@ -142,7 +150,23 @@ export async function runGenie(o: RunOpts): Promise<void> {
   if (!said.trim()) { said = "I couldn't put together a reply. Could you say that another way?"; emit({ type: "text", text: said }); }
   session.transcript.push({ role: "genie", text: said.trim() });
   session.turns++;
-  emit({ type: "done", usage, tool_calls: toolCount, ms: Date.now() - t0 });
+  emit({ type: "done", usage, tool_calls: toolCount, llm_calls: llmCount, model, ms: Date.now() - t0 });
+}
+
+/** Nothing matched: show the closest option without the price/time limit, and tell the model when to stop looking. */
+async function afterEmptySearch(mcp: Awaited<ReturnType<typeof openMcp>>, args: Record<string, unknown>, count: number, limit: number | null) {
+  let closest: any[] = [];
+  if (args.max_price || args.max_eta_minutes || limit) {
+    const { max_price, max_eta_minutes, ...rest } = args;
+    const r = await mcp.call("search_restaurants", { ...rest, sort_by: "price", limit: 2 }).catch(() => null);
+    if (r && !r.isError) closest = compact("search_restaurants", r.data).restaurants;
+  }
+  return {
+    closest_outside_the_limits: closest,
+    advice: count >= 2
+      ? "STOP searching. Tell the user plainly that this is not available for them here and why, and offer one alternative. Do not add anything to the cart."
+      : "Nothing matches. Try at most ONE more search with a valid cuisine name; otherwise tell the user it is not available and offer one alternative.",
+  };
 }
 
 async function runTool(mcp: Awaited<ReturnType<typeof openMcp>>, session: Session, call: ToolCall, id: string, emit: (e: GenieEvent) => void, userText: string) {
@@ -163,7 +187,10 @@ async function runTool(mcp: Awaited<ReturnType<typeof openMcp>>, session: Sessio
     if (call.name === "search_restaurants") {
       args.limit = Math.min(Number(args.limit) || 6, 6);
       if (!args.sort_by && /\b(cheap|cheaper|cheapest|sasta|saste|sasti)\b/i.test(userText)) args.sort_by = "price";
+      if (session.limit) args.max_price = Math.min(Number(args.max_price) || Infinity, session.limit);
     }
+    // The limit comes from the user's own words; the model can only make it tighter.
+    if (call.name === "preview_order" && session.limit) args.max_total = Math.min(Number(args.max_total) || Infinity, session.limit);
     emit({ type: "tool_call", id, name: call.name, args });
   }
 
@@ -182,7 +209,7 @@ async function runTool(mcp: Awaited<ReturnType<typeof openMcp>>, session: Sessio
       gate.onPreview({ confirmationId: d.confirmation_id, total: d.total, needsExtra: !!d.needs_extra_confirmation });
       emit({ type: "preview", preview: { restaurant: d.restaurant?.name, items: d.items, eta_minutes: d.eta_minutes, delivery_address: d.delivery_address, total: d.total, needs_extra_confirmation: !!d.needs_extra_confirmation, expires_in_seconds: d.expires_in_seconds } });
     } else if (call.name === "place_order") {
-      gate.reset(); session.orderIds.push(d.order_id); emit({ type: "order", order: d });
+      gate.reset(); session.limit = null; session.orderIds.push(d.order_id); emit({ type: "order", order: d });
     }
   }
   return r;

@@ -9,8 +9,8 @@ export interface Usage { inputTokens: number; outputTokens: number }
 export type LlmEvent =
   | { type: "text"; text: string }
   | { type: "restart" } // the text streamed so far for this step is void: the model failed half way and is being retried
-  | { type: "done"; parts: Part[]; calls: ToolCall[]; usage: Usage };
-export interface LlmRequest { system: string; history: Turn[]; tools: ToolDecl[]; signal?: AbortSignal }
+  | { type: "done"; parts: Part[]; calls: ToolCall[]; usage: Usage; model?: string };
+export interface LlmRequest { system: string; history: Turn[]; tools: ToolDecl[]; signal?: AbortSignal; answerOnly?: boolean /* no tool calls: reply in text now */ }
 export interface Llm { stream(req: LlmRequest): AsyncGenerator<LlmEvent> }
 
 export class LlmError extends Error {
@@ -111,6 +111,7 @@ export class GeminiLlm implements Llm {
         config: {
           systemInstruction: req.system,
           tools: req.tools.length ? [{ functionDeclarations: req.tools as any }] : undefined,
+          ...(req.answerOnly && req.tools.length ? { toolConfig: { functionCallingConfig: { mode: "NONE" } } } : {}),
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW }, // fast replies; no sampling params (deprecated on this model family)
           abortSignal: ac.signal,
         } as any,
@@ -131,7 +132,7 @@ export class GeminiLlm implements Llm {
           else if (p.text && !p.thought) { onStart(); yield { type: "text", text: p.text }; }
         }
       }
-      yield { type: "done", parts, calls, usage };
+      yield { type: "done", parts, calls, usage, model };
     } catch (e) {
       ac.abort(); // stop the slow request in the background
       throw e;

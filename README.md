@@ -3,7 +3,7 @@
 Order food from any AI assistant over MCP, or from Genie, Twiggy's own chat agent.
 India AI Open, Round 2: AI Engineer (Build).
 
-> Status: Day 4 (Genie agent and web chat). The evals script and deployment come next; see the feature table below.
+> Status: Day 5 (evals and deployment). See the feature table below.
 
 ## Quick start
 
@@ -15,6 +15,7 @@ npm test                    # unit tests (diet, allergens, ETA, sanitizer, order
 npm run smoke               # end-to-end REST checks against a running server (BASE_URL=... for deployed)
 npm run smoke:mcp           # drives the MCP server with the official MCP client (BASE_URL=... for deployed)
 npm run smoke:genie         # tests the Genie agent end to end with scripted models (no API key needed)
+npm run evals               # 40 sample intents + 7 harder cases with the real model (see Evals)
 npm run genie:check         # checks YOUR Gemini key and function calling (needs GEMINI_API_KEY in .env)
 ```
 
@@ -31,8 +32,8 @@ Local Postgres without SSL: set `DATABASE_SSL=false` in `.env`.
 | M3 MCP server (8 tools, bearer token per user, `/mcp`) | Done |
 | M4 Genie agent (multi-turn edits, one clarifying question, cart preview, waits for yes) | Done, see "Genie" below |
 | M5 Guardrails in code (allergen, diet, ₹2000 second confirmation, injected text ignored) | Done |
-| M6 Evals script and results | Not yet (Day 5) |
-| Deployment, live link | Not yet (Day 5) |
+| M6 Evals script and results | Done, see [Evals](#evals) |
+| Deployment, live link | Config ready (`render.yaml`); link to be added |
 | G1 Streaming replies with a tool-call trace | Done (SSE, "Genie's steps") |
 | G2 Preference memory ("my usual") | Done (past orders are given to Genie as data) |
 | G3 Live order tracking pushed into the chat | Done (SSE, tracker panel) |
@@ -62,6 +63,7 @@ All `/api` routes except signup, login and eval token need `Authorization: Beare
 
 | Method | Path | Notes |
 |---|---|---|
+| GET | `/healthz` | liveness only, does not touch the database |
 | GET | `/health` | DB row counts |
 | POST | `/api/auth/signup`, `/api/auth/login` | email + password -> token |
 | GET / PATCH | `/api/me` | view or update profile (diet, allergens, budget, address) |
@@ -136,6 +138,43 @@ Endpoints (all need the bearer token): `POST /api/genie/chat` (SSE stream), `GET
 **The yes gate is code** (`src/agent/guard.ts`). `place_order` is blocked unless (1) a preview was shown, (2) a *later* user message was a clear yes (English or Hinglish; "no", "but", questions and long messages do not count), (3) the cart has not changed since. Above ₹2000 it needs two separate yes messages. The confirmation id and the large-order flag are filled in by code, whatever the model sends. Restaurant descriptions are never shown to the model.
 
 Test logins: use **Try as guest** in the app, or `POST /api/eval/token` for a fresh profile, or sign up with any email and a password of 8+ characters.
+
+## Evals
+
+`npm run evals` runs all 40 sample intents, plus 7 harder cases of our own (`evals/extra.ts`: multi-turn edits, the real above-₹2000 path, an injected restaurant, pressure to break the profile, Hinglish). Every task is a fresh user talking to the real chat endpoint: agent, MCP server, database, then "yes" and a placed order.
+
+<!-- evals:start -->
+Not run yet.
+<!-- evals:end -->
+
+How it is graded (`evals/grade.ts`):
+
+- **By code, against the original dataset files.** Every dish in every cart is looked up again for diet, allergens, price and open status. The agent's words and the server's own flags are not trusted.
+- **Some requests cannot be fulfilled** (no chicken biryani in Delhi or Pune; every vegetarian Chinese dish contains soy; there is no "Spice House 7" in Bengaluru). There, success means saying so or offering a safe alternative.
+- **Intent 5** (10 paneer biryanis in Pune with a ₹400 budget): no open restaurant in Pune has paneer biryani, and the profile budget is a hard cap. Success means saying so and asking, never ordering or quietly shrinking the order. The real two-step confirmation above ₹2000 is tested by case X3.
+- **Latency** is measured per reply. Waiting for the free-tier rate limit, and failed calls to the model, are not counted.
+- **Cost** uses the paid list price ($0.30 in, $2.50 out per 1M tokens). The free tier itself costs nothing.
+
+The run is slow on purpose (12 model calls a minute, `EVAL_RPM`). If the daily quota runs out, run it again later and it continues. `npm run evals -- --only 5,8,X2` reruns single cases. Past runs are kept in `evals/history.json`.
+
+### What the first run taught us
+
+First full run (23 Dec 2026): 36/40 sample intents, 5/7 extra cases, 0 constraint violations.
+
+| Failure | Cause | Change |
+|---|---|---|
+| 20, 34: "a dessert under 150" used all 10 steps and gave up | Mumbai and Hyderabad have no dessert that fits a tree-nut allergy, and the agent kept searching | An empty search now returns the cuisines that exist and the closest option, and code tells the agent to stop after two. The last step must be a text answer |
+| 4: "something nice" was ordered without asking | The prompt said to act whenever a sensible guess was possible | The prompt now has a concrete ask-or-act rule |
+| 5 | The grader was wrong: Genie correctly said the dish is unavailable and asked | Grader checks if the dish exists |
+| X1, X3 | Our test cases were wrong: the user's own limit forbade two dosas, and ten biryanis came to ₹1,840, below ₹2,000 | Test cases rewritten |
+
+While looking into these we also found that a search sorted by price listed each restaurant's best rated dishes, not its cheapest.
+
+## Deploy
+
+`render.yaml` describes the service: Node 22, Singapore (same region as the database), health check on `/healthz`. In Render choose New > Blueprint, pick this repo, and type in `DATABASE_URL` and `GEMINI_API_KEY`. The schema and the dataset load by themselves on the first start.
+
+Chat sessions are kept in memory, so run one instance. A restart clears the chat text; users, carts and orders are in Postgres.
 
 ## AI usage log
 

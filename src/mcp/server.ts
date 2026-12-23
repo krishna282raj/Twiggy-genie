@@ -74,7 +74,7 @@ export function createMcpServer(user: AuthUser) {
       "Find open restaurants and matching dishes in the user's city. Filters combine with AND. The user's diet and allergens are always applied by the server, " +
       "so every returned dish is safe for them. Use max_price (per dish, rupees), max_eta_minutes, spice_min/spice_max (0-5), veg_only, cuisine, query (words from a dish or restaurant name).",
     inputSchema: {
-      cuisine: z.string().optional().describe("e.g. 'North Indian', 'Chinese'"),
+      cuisine: z.string().optional().describe("One of: North Indian, South Indian, Chinese, Biryani, Street Food, Healthy, Desserts, Seafood"),
       veg_only: z.boolean().optional().describe("Only vegetarian dishes"),
       max_price: z.number().positive().optional().describe("Maximum price per dish in rupees"),
       min_rating: z.number().min(0).max(5).optional(),
@@ -92,6 +92,7 @@ export function createMcpServer(user: AuthUser) {
       notes: z.object({
         profile_filters_applied: z.object({ diet: z.string(), allergens: z.array(z.string()) }),
         dishes_hidden_for_safety: z.number(), closed_restaurants_excluded: z.number(),
+        cuisines_in_city: z.array(z.string()).optional().describe("Only when nothing matched: the cuisines with an open restaurant in this city"),
       }),
       restaurants: z.array(restaurant.extend({
         matching_dish_count: z.number(), best_eta_minutes: z.number(), lowest_price: z.number(), matching_dishes: z.array(dish),

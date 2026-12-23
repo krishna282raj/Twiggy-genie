@@ -94,7 +94,7 @@ async function main() {
   check("cart emptied after placing", (await A.call("view_cart")).data.item_count === 0);
 
   r = await A.call("track_order", { order_id: orderId });
-  check("track_order shows PLACED", !r.isError && r.data.status === "PLACED" && r.data.items.length === 1, r.data);
+  check("track_order returns the live status", !r.isError && ["PLACED", "ACCEPTED", "PREPARING"].includes(r.data.status) && r.data.items.length === 1, r.data);
   r = await B.call("track_order", { order_id: orderId });
   check("another user cannot track the order", r.isError && r.data.error === "order_not_found", r.data);
   r = await B.call("cancel_order", { order_id: orderId });

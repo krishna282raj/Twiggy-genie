@@ -11,9 +11,10 @@ export interface Session {
   lastUsed: number;
   orderIds: string[];
   lang: Lang;
+  limit: number | null; // spending limit the user stated for the current order
 }
 
-export const newSession = (): Session => ({ history: [], transcript: [], gate: new OrderGate(), turns: 0, busy: false, lastUsed: Date.now(), orderIds: [], lang: "English" });
+export const newSession = (): Session => ({ history: [], transcript: [], gate: new OrderGate(), turns: 0, busy: false, lastUsed: Date.now(), orderIds: [], lang: "English", limit: null });
 
 const TTL_MS = 3 * 60 * 60 * 1000;
 const MAX_TURNS = 80;

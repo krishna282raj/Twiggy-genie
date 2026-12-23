@@ -7,6 +7,9 @@ export const pool = new Pool({
   max: 10,
 });
 
+// Neon closes idle connections. Without this listener the pool's "error" event would crash the whole server.
+pool.on("error", (e) => console.error("idle database connection closed:", e.message));
+
 export async function query<T = any>(text: string, params: unknown[] = []): Promise<T[]> {
   const res = await pool.query(text, params as any[]);
   return res.rows as T[];

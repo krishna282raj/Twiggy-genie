@@ -14,10 +14,15 @@ export function createApp() {
   app.use(cors());
   app.use(express.json({ limit: "100kb" }));
 
-  app.get("/health", async (_req, res) => {
+  // Cheap liveness check for uptime monitors: does not wake the database.
+  app.get("/healthz", (_req, res) => { res.json({ status: "ok" }); });
+
+  app.get("/health", async (_req, res, next) => {
+    try {
     const [r] = await query<{ restaurants: string; dishes: string }>(
       "SELECT (SELECT count(*) FROM restaurants) AS restaurants, (SELECT count(*) FROM dishes) AS dishes");
     res.json({ status: "ok", restaurants: Number(r.restaurants), dishes: Number(r.dishes) });
+    } catch (e) { next(e); } // Express 4 does not catch async errors by itself
   });
 
   app.use("/api", authRouter);

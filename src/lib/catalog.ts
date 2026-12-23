@@ -55,9 +55,10 @@ export interface SearchFilters {
  */
 export async function searchRestaurants(user: AuthUser, f: SearchFilters) {
   const city = f.city ?? user.city;
-  const restaurants = await query<RestaurantRow>("SELECT * FROM restaurants WHERE city = $1", [city]);
-  const dishes = await query<DishRow>(
-    "SELECT d.* FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.city = $1", [city]);
+  const [restaurants, dishes] = await Promise.all([
+    query<RestaurantRow>("SELECT * FROM restaurants WHERE city = $1", [city]),
+    query<DishRow>("SELECT d.* FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.city = $1", [city]),
+  ]);
   const byRestaurant = new Map<string, DishRow[]>();
   for (const d of dishes) (byRestaurant.get(d.restaurant_id) ?? byRestaurant.set(d.restaurant_id, []).get(d.restaurant_id)!).push(d);
 
@@ -67,7 +68,11 @@ export async function searchRestaurants(user: AuthUser, f: SearchFilters) {
   const results: ReturnType<typeof buildResult>[] = [];
 
   function buildResult(r: RestaurantRow, matches: ReturnType<typeof dishView>[]) {
-    matches.sort((a, b) => b.rating - a.rating || a.price - b.price);
+    // Same order as the restaurants: only the first dishes are returned, so with sort=price they must be the cheapest ones.
+    matches.sort((a, b) =>
+      f.sort === "price" ? a.price - b.price || b.rating - a.rating
+      : f.sort === "eta" ? a.eta_minutes - b.eta_minutes || b.rating - a.rating
+      : b.rating - a.rating || a.price - b.price);
     return {
       ...restaurantView(r, user),
       matching_dish_count: matches.length,
@@ -113,6 +118,8 @@ export async function searchRestaurants(user: AuthUser, f: SearchFilters) {
       profile_filters_applied: { diet: user.diet, allergens: user.allergens },
       dishes_hidden_for_safety: hiddenForSafety,
       closed_restaurants_excluded: closedExcluded,
+      // On an empty result, say what does exist, so an agent does not keep guessing.
+      ...(results.length ? {} : { cuisines_in_city: [...new Set(restaurants.filter((r) => r.is_open).map((r) => r.cuisine))].sort() }),
     },
     restaurants: results.slice(0, limit),
   };
