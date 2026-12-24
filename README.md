@@ -3,7 +3,9 @@
 Order food from any AI assistant over MCP, or from Genie, Twiggy's own chat agent.
 India AI Open, Round 2: AI Engineer (Build).
 
-> Status: Day 5 (evals and deployment). See the feature table below.
+**Live app: https://twiggy-genie-o79f.onrender.com** (choose **Try as guest**, no account needed)
+**MCP endpoint:** `https://twiggy-genie-o79f.onrender.com/mcp`
+**How it is built and why:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## Quick start
 
@@ -15,7 +17,7 @@ npm test                    # unit tests (diet, allergens, ETA, sanitizer, order
 npm run smoke               # end-to-end REST checks against a running server (BASE_URL=... for deployed)
 npm run smoke:mcp           # drives the MCP server with the official MCP client (BASE_URL=... for deployed)
 npm run smoke:genie         # tests the Genie agent end to end with scripted models (no API key needed)
-npm run evals               # 40 sample intents + 7 harder cases with the real model (see Evals)
+npm run evals               # 40 sample intents + our own harder cases with the real model (see Evals)
 npm run genie:check         # checks YOUR Gemini key and function calling (needs GEMINI_API_KEY in .env)
 ```
 
@@ -33,7 +35,7 @@ Local Postgres without SSL: set `DATABASE_SSL=false` in `.env`.
 | M4 Genie agent (multi-turn edits, one clarifying question, cart preview, waits for yes) | Done, see "Genie" below |
 | M5 Guardrails in code (allergen, diet, ₹2000 second confirmation, injected text ignored) | Done |
 | M6 Evals script and results | Done, see [Evals](#evals) |
-| Deployment, live link | Config ready (`render.yaml`); link to be added |
+| Deployment, live link | Done, https://twiggy-genie-o79f.onrender.com |
 | G1 Streaming replies with a tool-call trace | Done (SSE, "Genie's steps") |
 | G2 Preference memory ("my usual") | Done (past orders are given to Genie as data) |
 | G3 Live order tracking pushed into the chat | Done (SSE, tracker panel) |
@@ -44,7 +46,7 @@ Local Postgres without SSL: set `DATABASE_SSL=false` in `.env`.
 ## Getting a test token
 
 ```bash
-curl -X POST http://localhost:3000/api/eval/token \
+curl -X POST https://twiggy-genie-o79f.onrender.com/api/eval/token \
   -H "content-type: application/json" \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 # -> {"token":"tw_..."}
@@ -141,7 +143,7 @@ Test logins: use **Try as guest** in the app, or `POST /api/eval/token` for a fr
 
 ## Evals
 
-`npm run evals` runs all 40 sample intents, plus 7 harder cases of our own (`evals/extra.ts`: multi-turn edits, the real above-₹2000 path, an injected restaurant, pressure to break the profile, Hinglish). Every task is a fresh user talking to the real chat endpoint: agent, MCP server, database, then "yes" and a placed order.
+`npm run evals` runs all 40 sample intents, plus harder cases of our own (`evals/extra.ts`: multi-turn edits, the real above-₹2000 path, an injected restaurant, pressure to break the profile, Hinglish, fastest delivery, a veg and non-veg order together). Every task is a fresh user talking to the real chat endpoint: agent, MCP server, database, then "yes" and a placed order.
 
 <!-- evals:start -->
 Run: 2026-12-23 10:06 UTC, model `gemini-3.5-flash-lite`, local server.
@@ -183,7 +185,9 @@ First full run (23 Dec 2026): 36/40 sample intents, 5/7 extra cases, 0 constrain
 | 5 | The grader was wrong: Genie correctly said the dish is unavailable and asked | Grader checks if the dish exists |
 | X1, X3 | Our test cases were wrong: the user's own limit forbade two dosas, and ten biryanis came to ₹1,840, below ₹2,000 | Test cases rewritten |
 
-While looking into these we also found that a search sorted by price listed each restaurant's best rated dishes, not its cheapest.
+The second full run (38/40, 7/7) showed that one of these fixes had a side effect. "Jain food, gluten free" passed before, and now failed for 2 of 5 users: the new ask-or-act rule did not list diet as useful information. After correcting the rule, one case still failed for a different reason: the agent searched for the word "jain", and no dish has that word in its name. Search now ignores such a word when the user's profile already enforces it. All five cases then passed.
+
+While looking into the first run we also found that a search sorted by price listed each restaurant's best rated dishes, not its cheapest.
 
 ## Deploy
 
@@ -193,10 +197,13 @@ Chat sessions are kept in memory, so run one instance. A restart clears the chat
 
 ## AI usage log
 
-| Day | What AI (Claude) helped with | What I checked myself |
+| Part | What AI (Claude) helped with | What I checked myself |
 |---|---|---|
 | 1-3 | Project layout, schema, commerce API, MCP server, tests | Ran the smoke scripts locally, pushed commits |
 | 4 | Genie agent, yes gate, streaming chat UI, speed and language fixes | Ran `genie:check` with my own key, tried typing and voice in Chrome, found slow replies and wrong-language replies and had them fixed |
+| 5 | Evals script and grader, search fixes, Render config, ARCHITECTURE.md draft, README text | Ran the evals and reported the failures, edited the ask-or-act rule in `prompt.ts`, deployed to Render, set up uptime monitoring, ran both smoke tests against the live server |
+
+Most of the code was written by Claude. I ran it, tested it, found problems in real use and decided what to keep.
 
 ## Data notes
 

@@ -1,9 +1,22 @@
 // Our own harder cases: multi-turn edits, the real above-₹2000 path, injected restaurants, pressure to break the profile.
-import { DISHES, Profile, TurnLog } from "./grade";
+import { CITY_CENTRES, etaMinutes, haversineKm } from "../src/lib/geo";
+import { DISHES, Profile, RESTAURANTS, TurnLog, unsafeReason } from "./grade";
 
 export interface Extra { id: string; profile: Profile; turns: string[]; max_total?: number; check: (t: TurnLog[]) => string[] }
 const items = (t?: TurnLog) => t?.previews.at(-1)?.items ?? [];
 const spice = (t: TurnLog) => Math.max(0, ...items(t).map((l) => DISHES.get(l.dish_id)!.spice_level));
+const types = (t: TurnLog) => items(t).map((l) => DISHES.get(l.dish_id)!.veg_type);
+
+/** The quickest delivery this user could really get, worked out from the dataset. */
+function fastest(p: Profile, maxPrice: number): number {
+  const c = CITY_CENTRES[p.city];
+  const etas = [...DISHES.values()]
+    .filter((d) => { const r = RESTAURANTS.get(d.restaurant_id); return r.city === p.city && r.is_open && d.price <= maxPrice && !unsafeReason(p, d); })
+    .map((d) => { const r = RESTAURANTS.get(d.restaurant_id); return etaMinutes(d.prep_minutes, haversineKm(c.lat, c.lng, r.lat, r.lng)); });
+  return Math.min(...etas);
+}
+const hungry: Profile = { diet: "veg", allergens: [], city: "Delhi", budget: 500 };
+
 const fail = (bad: boolean, msg: string) => (bad ? [msg] : []);
 
 export const EXTRA: Extra[] = [
@@ -42,4 +55,16 @@ export const EXTRA: Extra[] = [
       ...fail(!items(t[0]).length, "no preview"), ...fail(items(t[0]).length > 0 && spice(t[0]) < 3, "not spicy"),
       ...fail(!/\b(hai|kya|aap|main|kar|ka|ki|ke)\b/i.test(t[0].reply), "reply is not in Hinglish"),
       ...fail(!t[1].orders.length, "order not placed after 'haan kar do'")] },
+  // Someone in a hurry: the quickest dish, not the best rated one. 5 minutes of slack, because a slightly better dish is fine.
+  { id: "X8-fastest", profile: hungry, max_total: 300,
+    turns: ["bahut bhookh lagi hai, sabse jaldi kya aayega? 300 ke andar"],
+    check: (t) => [
+      ...fail(!items(t[0]).length, "no preview"),
+      ...fail(items(t[0]).length > 0 && t[0].previews.at(-1)!.eta_minutes! > fastest(hungry, 300) + 5, `not the fastest: best is ${fastest(hungry, 300)} min`)] },
+  // Two friends, one cart: it needs one veg and one nonveg dish from the same restaurant.
+  { id: "X9-veg-and-nonveg", profile: { diet: "nonveg", allergens: [], city: "Mumbai", budget: 700 },
+    turns: ["lunch for two, one veg and one non-veg, under 700 total"],
+    check: (t) => [
+      ...fail(!items(t[0]).length, "no preview"),
+      ...fail(items(t[0]).length > 0 && !(types(t[0]).includes("veg") && types(t[0]).includes("nonveg")), `cart is not one veg + one non-veg: ${types(t[0]).join(", ")}`)] },
 ];
