@@ -85,5 +85,22 @@
     ]
    }
   ]
+ },
+ {
+  "when": "2026-12-25 14:52 UTC",
+  "model": "gemini-3.5-flash-lite",
+  "target": "local server",
+  "sample": {
+   "tasks": 40,
+   "passed": 40,
+   "violations": 0,
+   "blocked": 1,
+   "tools_per_task": 2.65,
+   "llm_calls_per_task": 4.075,
+   "p50_s": 13.265,
+   "p95_s": 27.545,
+   "cost_per_task_usd": 0.0059699175
+  },
+  "failed": []
  }
 ]

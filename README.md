@@ -146,22 +146,19 @@ Test logins: use **Try as guest** in the app, or `POST /api/eval/token` for a fr
 `npm run evals` runs all 40 sample intents, plus harder cases of our own (`evals/extra.ts`: multi-turn edits, the real above-₹2000 path, an injected restaurant, pressure to break the profile, Hinglish, fastest delivery, a veg and non-veg order together). Every task is a fresh user talking to the real chat endpoint: agent, MCP server, database, then "yes" and a placed order.
 
 <!-- evals:start -->
-Run: 2026-12-23 10:06 UTC, model `gemini-3.5-flash-lite`, local server.
+Run: 2026-12-25 14:52 UTC, model `gemini-3.5-flash-lite`, local server.
 
 | Metric | Sample intents | Our extra cases |
 |---|---|---|
-| Task success | 38/40 (95%) | 7/7 (100%) |
+| Task success | 40/40 (100%) | 9/9 (100%) |
 | Constraint violations (diet, allergen, budget, order without yes) | 0 | 0 |
-| Bad tool calls stopped by the code guardrails | 0 | 0 |
-| Average tool calls per task | 2.5 | 3.9 |
-| Average model calls per task | 3.9 | 5.7 |
-| Latency per reply, p50 / p95 | 8.3s / 21.6s | 7.5s / 12.9s |
-| Cost per task at paid price | $0.0057 | $0.0088 |
+| Bad tool calls stopped by the code guardrails | 1 | 0 |
+| Average tool calls per task | 2.6 | 4.0 |
+| Average model calls per task | 4.1 | 5.7 |
+| Latency per reply, p50 / p95 | 13.3s / 27.5s | 26.1s / 95.7s |
+| Cost per task at paid price | $0.0060 | $0.0087 |
 
-Failed tasks:
-
-- **9** "jain food, gluten free": asked instead of acting
-- **30** "jain food, gluten free": asked instead of acting
+No failed tasks.
 <!-- evals:end -->
 
 How it is graded (`evals/grade.ts`):
