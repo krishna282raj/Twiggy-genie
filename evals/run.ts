@@ -83,6 +83,21 @@ const extra: Case[] = EXTRA.map((c) => ({
   },
 }));
 
+/** Checks the connections first, so a network problem is reported once, in plain words, and not as a failed task. */
+async function preflight(): Promise<string | null> {
+  if (process.env.BASE_URL) {
+    try { return (await fetch(`${BASE}/health`)).ok ? null : `${BASE} answered with an error.`; }
+    catch { return `Cannot reach ${BASE}. Check your internet connection.`; }
+  }
+  try { await pool.query("SELECT 1"); } catch (e: any) {
+    if (["ENOTFOUND", "EAI_AGAIN", "ETIMEDOUT", "ENETUNREACH", "ECONNREFUSED"].includes(e?.code)) {
+      return `Cannot reach the database (${e.code}). This is a network or DNS problem on this computer, not a problem in the app.`;
+    }
+    return `The database refused the connection: ${e?.message}`;
+  }
+  return null;
+}
+
 async function main() {
   let server: ReturnType<ReturnType<typeof createApp>["listen"]> | undefined;
   if (!BASE) {
@@ -90,6 +105,9 @@ async function main() {
     paced = pacedGemini(process.env.GEMINI_API_KEY, MODEL, RPM); setLlm(paced);
     server = createApp().listen(0); BASE = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   }
+  const problem = await preflight();
+  if (problem) { say(`${problem}\nNothing was run and nothing is lost. Fix it and run \`npm run evals\` again.`); process.exit(1); }
+
   let cases = [...sample, ...extra];
   if (only) cases = cases.filter((c) => only.includes(c.id) || only.some((o) => c.id.startsWith(o + "-")));
 
