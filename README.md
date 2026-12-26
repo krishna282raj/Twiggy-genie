@@ -197,7 +197,7 @@ Chat sessions are kept in memory, so run one instance. A restart clears the chat
 
 | Part | What AI (Claude) helped with | What I did myself |
 |---|---|---|
-| 1-3 | Project layout, schema, tests | Commerce API, MCP Server, Ran the smoke scripts locally, pushed commits |
+| 1-3 | Project layout, schema, Commerce API, MCP Server, tests |  Ran the smoke scripts locally, pushed commits |
 | 4 | Genie agent, yes gate, streaming chat UI, speed and language fixes | Ran `genie:check` with my own key, tried typing and voice in Chrome, found slow replies and wrong-language replies and had them fixed |
 | 5 | search fixes, Render config, ARCHITECTURE.md draft, README text | Evals script and grader, Ran the evals and reported the failures, edited the ask or act rule in `prompt.ts`, deployed to Render, set up uptime monitoring, ran both smoke tests against the live server |
 
