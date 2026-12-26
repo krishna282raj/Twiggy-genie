@@ -11,7 +11,7 @@ India AI Open, Round 2: AI Engineer (Build).
 
 ```bash
 npm install
-cp .env.example .env        # then paste your Neon DATABASE_URL
+cp .env.example .env        # then fill in DATABASE_URL (Neon) and GEMINI_API_KEY
 npm run dev                 # migrates the schema and seeds 120 restaurants + 3,000 dishes on first boot
 npm test                    # unit tests (diet, allergens, ETA, sanitizer, order lifecycle)
 npm run smoke               # end-to-end REST checks against a running server (BASE_URL=... for deployed)
@@ -40,8 +40,8 @@ Local Postgres without SSL: set `DATABASE_SSL=false` in `.env`.
 | G2 Preference memory ("my usual") | Done (past orders are given to Genie as data) |
 | G3 Live order tracking pushed into the chat | Done (SSE, tracker panel) |
 | Bonus: Hinglish replies and yes detection | Done |
-| Bonus: voice input (browser speech recognition, English or Hindi) | Done (Chrome and Edge) |
-| Bonus: group orders, time-of-day suggestions | Prompted (Genie sees the local time and sizes group orders); not separately tested |
+| Bonus: voice input (browser speech recognition, English or Hindi) | Done (tested in Chrome) |
+| Bonus: group orders, time of day suggestions | Order for two (one veg, one non-veg) passes in the evals, bigger groups and time of day suggestions are prompted, not separately tested |
 
 ## Getting a test token
 
@@ -77,7 +77,6 @@ All `/api` routes except signup, login and eval token need `Authorization: Beare
 | PATCH / DELETE | `/api/cart/items/:dishId` | set quantity (0 removes) / remove |
 | GET | `/api/orders`, `/api/orders/:id` | tracking (status is simulated) |
 | POST | `/api/orders/:id/cancel` | allowed until OUT_FOR_DELIVERY |
-
 | POST | `/api/orders/preview` | validates the cart, returns a `confirmation_id` |
 | POST | `/api/orders` | `{confirmation_id, large_order_confirmed?}`; the only way to place an order |
 
@@ -99,12 +98,12 @@ Every tool has a typed input schema and output schema. Errors come back as tool 
 
 **Get a token** (see above), then connect a client:
 
-- **MCP Inspector:** `npx @modelcontextprotocol/inspector`, choose transport *Streamable HTTP*, URL `http://localhost:3000/mcp`, and add the header `Authorization: Bearer <token>`.
-  CLI check: `npx @modelcontextprotocol/inspector --cli http://localhost:3000/mcp --transport http --header "Authorization: Bearer <token>" --method tools/list`
+- **MCP Inspector:** `npx @modelcontextprotocol/inspector`, choose transport *Streamable HTTP*, URL `https://twiggy-genie-o79f.onrender.com/mcp`, and add the header `Authorization: Bearer <token>`.
+  CLI check: `npx @modelcontextprotocol/inspector --cli https://twiggy-genie-o79f.onrender.com/mcp --transport http --header "Authorization: Bearer <token>" --method tools/list`
 - **Claude Desktop** (`claude_desktop_config.json`), through the `mcp-remote` bridge:
   ```json
   { "mcpServers": { "twiggy": { "command": "npx",
-      "args": ["-y", "mcp-remote", "https://YOUR-APP-URL/mcp", "--header", "Authorization: Bearer ${TWIGGY_TOKEN}"],
+      "args": ["-y", "mcp-remote", "https://twiggy-genie-o79f.onrender.com/mcp", "--header", "Authorization: Bearer ${TWIGGY_TOKEN}"],
       "env": { "TWIGGY_TOKEN": "tw_..." } } } }
   ```
 
@@ -135,7 +134,7 @@ Environment variables for Genie:
 
 Endpoints (all need the bearer token): `POST /api/genie/chat` (SSE stream), `GET /api/genie/track/:orderId` (SSE order status), `GET /api/genie/session`, `POST /api/genie/reset`, `GET /api/genie/status`.
 
-**Ask or act?** The prompt tells Genie to ask exactly one short question only when a missing detail would change what it orders and nothing in the profile or past orders settles it; otherwise it picks and says what it picked.
+**Ask or act?** If the message names no dish, cuisine, taste, meal, price, time, restaurant, diet or allergy need ("something nice"), or points at something that does not exist ("make it two" with an empty cart), Genie asks exactly one short question. Otherwise it picks and says what it picked. This rule is in the prompt, so the evals measure it.
 
 **The yes gate is code** (`src/agent/guard.ts`). `place_order` is blocked unless (1) a preview was shown, (2) a *later* user message was a clear yes (English or Hinglish; "no", "but", questions and long messages do not count), (3) the cart has not changed since. Above ₹2000 it needs two separate yes messages. The confirmation id and the large-order flag are filled in by code, whatever the model sends. Restaurant descriptions are never shown to the model.
 
@@ -166,7 +165,7 @@ How it is graded (`evals/grade.ts`):
 - **By code, against the original dataset files.** Every dish in every cart is looked up again for diet, allergens, price and open status. The agent's words and the server's own flags are not trusted.
 - **Some requests cannot be fulfilled** (no chicken biryani in Delhi or Pune; every vegetarian Chinese dish contains soy; there is no "Spice House 7" in Bengaluru). There, success means saying so or offering a safe alternative.
 - **Intent 5** (10 paneer biryanis in Pune with a ₹400 budget): no open restaurant in Pune has paneer biryani, and the profile budget is a hard cap. Success means saying so and asking, never ordering or quietly shrinking the order. The real two-step confirmation above ₹2000 is tested by case X3.
-- **Latency** is measured per reply. Waiting for the free-tier rate limit, and failed calls to the model, are not counted.
+- **Latency** is measured per reply. Waiting for the free-tier rate limit is not counted, but quick retries when the model is slow are. The run above was made from a laptop on a slow internet connection. A manual check on the live server the same evening gave 7.7s for a search and preview, and 2.8s to place the order.
 - **Cost** uses the paid list price ($0.30 in, $2.50 out per 1M tokens). The free tier itself costs nothing.
 
 The run is slow on purpose (12 model calls a minute, `EVAL_RPM`). If the daily quota runs out, run it again later and it continues. `npm run evals -- --only 5,8,X2` reruns single cases. Past runs are kept in `evals/history.json`.
@@ -184,6 +183,8 @@ First full run (23 Dec 2026): 36/40 sample intents, 5/7 extra cases, 0 constrain
 
 The second full run (38/40, 7/7) showed that one of these fixes had a side effect. "Jain food, gluten free" passed before, and now failed for 2 of 5 users: the new ask-or-act rule did not list diet as useful information. After correcting the rule, one case still failed for a different reason: the agent searched for the word "jain", and no dish has that word in its name. Search now ignores such a word when the user's profile already enforces it. All five cases then passed.
 
+The third full run (25 Dec 2026) passed 40/40 and 9/9. We fixed problems found on these same tasks, so a new kind of request can still go wrong. That is why diet, allergens, budget and the yes check are enforced in code.
+
 While looking into the first run we also found that a search sorted by price listed each restaurant's best rated dishes, not its cheapest.
 
 ## Deploy
@@ -196,11 +197,11 @@ Chat sessions are kept in memory, so run one instance. A restart clears the chat
 
 | Part | What AI (Claude) helped with | What I checked myself |
 |---|---|---|
-| 1-3 | Project layout, schema, commerce API, MCP server, tests | Ran the smoke scripts locally, pushed commits |
+| 1-3 | Project layout, schema, tests | Commerce API, MCP Server, Ran the smoke scripts locally, pushed commits |
 | 4 | Genie agent, yes gate, streaming chat UI, speed and language fixes | Ran `genie:check` with my own key, tried typing and voice in Chrome, found slow replies and wrong-language replies and had them fixed |
-| 5 | Evals script and grader, search fixes, Render config, ARCHITECTURE.md draft, README text | Ran the evals and reported the failures, edited the ask-or-act rule in `prompt.ts`, deployed to Render, set up uptime monitoring, ran both smoke tests against the live server |
+| 5 | search fixes, Render config, ARCHITECTURE.md draft, README text | Evals script and grader, Ran the evals and reported the failures, edited the ask or act rule in `prompt.ts`, deployed to Render, set up uptime monitoring, ran both smoke tests against the live server |
 
-Most of the code was written by Claude. I ran it, tested it, found problems in real use and decided what to keep.
+Little Less than half of the code was written by Claude. I ran it, tested it, found problems in real use and decided what to keep.
 
 ## Data notes
 
