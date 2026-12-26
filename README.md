@@ -195,13 +195,13 @@ Chat sessions are kept in memory, so run one instance. A restart clears the chat
 
 ## AI usage log
 
-| Part | What AI (Claude) helped with | What I checked myself |
+| Part | What AI (Claude) helped with | What I did myself |
 |---|---|---|
 | 1-3 | Project layout, schema, tests | Commerce API, MCP Server, Ran the smoke scripts locally, pushed commits |
 | 4 | Genie agent, yes gate, streaming chat UI, speed and language fixes | Ran `genie:check` with my own key, tried typing and voice in Chrome, found slow replies and wrong-language replies and had them fixed |
 | 5 | search fixes, Render config, ARCHITECTURE.md draft, README text | Evals script and grader, Ran the evals and reported the failures, edited the ask or act rule in `prompt.ts`, deployed to Render, set up uptime monitoring, ran both smoke tests against the live server |
 
-Little Less than half of the code was written by Claude. I ran it, tested it, found problems in real use and decided what to keep.
+Claude helped me to write the code as a coding assistant for the parts listed above. I ran it, tested it, found problems in real use and decided what to keep and what to remove.
 
 ## Data notes
 
